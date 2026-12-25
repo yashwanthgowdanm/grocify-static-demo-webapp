@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="Grocify: smart grocery list with budget tracking, Impulse Guard, health checks and meal planning.">
 <meta name="theme-color" content="#5146d8">
+<link rel="manifest" href="manifest.webmanifest">
+<meta property="og:title" content="Grocify: smart grocery list">
+<meta property="og:description" content="Budget, health checks, dinner plans and shareable lists. Works offline.">
 <title>Grocify · Smart Grocery Assistant</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%235146d8'/><path d='M7 9h2.5l2.6 11h9l2.4-8H11' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/><circle cx='13' cy='24.5' r='1.6' fill='white'/><circle cx='20' cy='24.5' r='1.6' fill='white'/></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -31,14 +34,16 @@
       <div class="stack">
         <div class="card">
           <form class="add" id="addForm" autocomplete="off">
-            <input id="addInput" placeholder="Type or dictate: 2L milk, eggs x2, bananas ₹60" aria-label="Add items">
+            <input id="addInput" placeholder="Type 2L milk, eggs x2, bananas ₹60" aria-label="Add items">
             <button class="btn primary" type="submit">Add</button>
           </form>
           <div class="spread" style="margin-top:8px">
             <div class="hint">Separate items with commas. Quantities, units and ₹ prices are picked up automatically.</div>
             <div class="row">
+              <button class="btn ghost small" type="button" data-act="dictate" id="micBtn" aria-pressed="false" hidden>Dictate</button>
+              <button class="btn ghost small" type="button" data-act="scan">Scan barcode</button>
               <button class="btn ghost small" data-act="photo" id="photoBtn" hidden>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Snap a list or barcode</button>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Snap a list</button>
               <input type="file" id="photoInput" accept="image/*" hidden>
             </div>
           </div>
@@ -47,7 +52,7 @@
         <div class="card">
           <div class="spread">
             <div class="chips" id="listChips"></div>
-            <button class="btn ghost small" data-act="newlist">+ New list</button>
+            <div class="row" style="gap:0"><button class="btn ghost small" data-act="share">Share list</button><button class="btn ghost small" data-act="newlist">+ New list</button></div>
           </div>
           <div id="listBody"></div>
           <div class="totals num" id="totals"></div>
@@ -79,6 +84,7 @@
             <label class="toggle"><input type="checkbox" id="guardToggle"> Impulse Guard: pause 10 seconds before adding snacks and treats</label>
           </div>
         </div>
+        <div class="card"><h3>Backup</h3><p class="small muted" style="margin:0 0 10px">Move to another device, or keep a copy. The file has your lists, trips and health profile.</p><div class="row"><button class="btn small" data-act="backup">Save backup</button><button class="btn small" data-act="restore">Restore</button><input type="file" id="restoreInput" accept="application/json,.json" hidden></div></div>
         <div class="card"><div class="spread"><h3>Past trips</h3><button class="btn ghost small" data-act="clearSample" id="clearSample" hidden>Clear sample trips</button></div><div id="trips"></div></div>
       </aside>
     </div>
@@ -118,6 +124,12 @@
           <div id="aiOut" style="margin-top:12px"></div>
         </div>
         <div class="card">
+          <h3>Plan dinners</h3>
+          <p class="small muted" style="margin:0 0 10px">Picks meals that reuse what is at home and on your list, for the least extra cost.</p>
+          <div class="row" style="align-items:flex-end"><label class="field" style="width:110px">Dinners<input id="dinDays" type="number" min="1" max="7" value="4"></label><label class="field" style="width:150px">Spend up to (₹)<input id="dinMax" type="number" min="0" step="50" value="500"></label><button class="btn primary" data-act="dinner">Plan</button></div>
+          <div id="dinOut" style="margin-top:12px"></div>
+        </div>
+        <div class="card">
           <div class="spread"><h3>Recipes you can make</h3><span class="small muted">Matched against your list and kitchen</span></div>
           <label class="field" style="margin:10px 0 14px">Already in my kitchen (leftovers, staples)
             <input id="pantryInput" placeholder="rice, curd, onion, tomato">
@@ -135,6 +147,7 @@
 <nav class="bnav" role="tablist" id="bnav"></nav>
 <div id="modal"></div>
 <div id="toastHost"></div>
+<script src="js/extras.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

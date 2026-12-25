@@ -461,8 +461,95 @@ $("#guardToggle").addEventListener("change",e=>store.saveSettings({guard:e.targe
 let pt;$("#pantryInput").addEventListener("input",e=>{S.pantry=e.target.value;lsSet("grocify:pantry",S.pantry);clearTimeout(pt);pt=setTimeout(renderPlan,300);});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&$("#modal").innerHTML&&!pausePending)$("#modal").innerHTML="";});
 
+
+/* ---------- share, backup, scan, dictate, dinner plan (all without a server) ---------- */
+function modal(title,body){$("#modal").innerHTML='<div class="scrim" role="dialog" aria-modal="true" aria-labelledby="mt"><div class="sheet"><h2 id="mt">'+title+'</h2>'+body+'</div></div>';}
+function download(name,text,type){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);}
+async function shareList(){
+  const items=visibleItems().filter(i=>!i.done);if(!items.length){toast("Nothing left to buy on this list.");return;}
+  const name=S.list==="All"?"Groceries":S.list,url=location.href.split("#")[0]+"#share="+GX.encodeList(name,items);
+  try{if(navigator.share&&matchMedia("(pointer:coarse)").matches)await navigator.share({title:"Grocify: "+name,url});else{await navigator.clipboard.writeText(url);toast("Link copied. It holds a copy of these "+items.length+" items.");}}
+  catch(e){if(e.name!=="AbortError"){modal("Copy this link",'<label class="field">Link<input id="shUrl" readonly value="'+esc(url)+'"></label><button class="btn" data-act="close">Close</button>');$("#shUrl").select();}}
+}
+let incoming=null;
+function checkShare(hash){
+  const m=/^#share=([\w-]+)$/.exec(hash);if(!m)return;
+  try{history.replaceState(null,"","#"+S.tab)}catch(e){}
+  incoming=GX.decodeList(m[1],k=>Object.prototype.hasOwnProperty.call(BYK,k)?BYK[k]:null);
+  if(!incoming||!incoming.items.length){incoming=null;toast("That shared link is incomplete. Ask for it again.");return;}
+  modal("Add “"+esc(incoming.name)+"”?",'<p class="small muted" style="margin:0">Someone shared '+incoming.items.length+' items. They go into their own list, and your other lists stay as they are.</p><ul style="margin:0;padding-left:18px;max-height:40vh;overflow:auto">'+incoming.items.map(i=>'<li>'+esc(i.name)+' × '+esc(fmtQty(i.qty))+(i.unit?' ('+esc(i.unit)+')':'')+'</li>').join("")+'</ul><div class="row" style="justify-content:flex-end"><button class="btn" data-act="close">Not now</button><button class="btn primary" data-act="takeShare">Add list</button></div>');
+}
+async function takeShare(){
+  if(!incoming)return;let name=incoming.name,n=2;const used=S.settings.lists||[];while(used.includes(name)||name==="All")name=incoming.name+" "+n++;
+  await store.saveSettings({lists:used.concat([name])});for(const i of incoming.items)await store.addItem(Object.assign({},i,{list:name}));
+  S.list=name;$("#modal").innerHTML="";incoming=null;setTab("list");render();toast("List added");
+}
+function saveBackup(){download("grocify-backup-"+new Date().toISOString().slice(0,10)+".json",JSON.stringify({app:"grocify",data:{items:S.items,trips:S.trips,skips:S.skips,settings:S.settings,profile:S.profile}},null,1),"application/json");}
+async function loadBackup(file){
+  const d=GX.readBackup(await file.text());if(!d){toast("That isn't a Grocify backup file.");return;}
+  if(!confirm("Replace what's here with the backup? It has "+d.items.length+" items and "+d.trips.length+" trips."))return;
+  if(!d.settings.lists.length)d.settings.lists=["Weekly"];lsSet(LOCAL_KEY,d);Object.assign(S,d);S.list="All";render();toast("Backup restored");
+}
+/* Voice: uses the browser's own speech service, where it has one. */
+const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;let rec=null;
+function dictate(){
+  if(rec){rec.stop();return;}
+  rec=new Speech();rec.lang="en-IN";rec.interimResults=false;const b=$("#micBtn");b.setAttribute("aria-pressed","true");b.textContent="Listening… tap to stop";
+  rec.onresult=e=>{const t=e.results[0][0].transcript;const i=$("#addInput");i.value=(i.value?i.value+", ":"")+t;i.focus();toast("Check the text, then tap Add");};
+  rec.onerror=e=>{if(e.error==="not-allowed")toast("Allow the microphone to dictate items.");else if(e.error!=="aborted")toast("Didn't catch that. Try again.");};
+  rec.onend=()=>{rec=null;b.setAttribute("aria-pressed","false");b.textContent="Dictate";};rec.start();
+}
+/* Barcodes: the camera image stays on the device. Only the number goes to Open Food Facts. */
+let cam=null;
+function stopCam(){const c=cam;cam=null;if(c)c.stop().catch(()=>{});}
+const loadJS=src=>new Promise((ok,no)=>{const s=document.createElement("script");s.src=src;s.onload=ok;s.onerror=no;document.head.appendChild(s);});
+async function openScan(){
+  modal("Scan a barcode",'<div id="scanBox" style="min-height:200px;border-radius:10px;overflow:hidden;background:var(--line)"></div><p class="small muted" id="scanMsg" role="status" style="margin:0">Starting the camera…</p><form class="row" id="codeForm"><label class="field" style="flex:1">Or type the number<input id="codeIn" inputmode="numeric" pattern="[0-9]{8,14}" required></label><button class="btn" type="submit" style="align-self:flex-end">Look up</button></form><button class="btn" data-act="close">Close</button>');
+  $("#codeForm").addEventListener("submit",e=>{e.preventDefault();lookup($("#codeIn").value);});
+  try{
+    if(!window.Html5Qrcode)await loadJS("vendor/html5-qrcode.min.js");if(!$("#scanBox"))return;
+    const F=window.Html5QrcodeSupportedFormats,c=new window.Html5Qrcode("scanBox",{formatsToSupport:[F.EAN_13,F.EAN_8,F.UPC_A,F.UPC_E],experimentalFeatures:{useBarCodeDetectorIfSupported:true},verbose:false});
+    await c.start({facingMode:"environment"},{fps:10,qrbox:{width:240,height:120}},t=>{if(cam){stopCam();lookup(t);}},()=>{});
+    if(!$("#scanBox")){c.stop().catch(()=>{});return;}
+    cam=c;$("#scanMsg").textContent="Hold the barcode inside the box.";
+  }catch(e){if($("#scanMsg")){$("#scanBox").hidden=true;$("#scanMsg").textContent="The camera isn't available. Type the number under the barcode.";}}
+}
+async function lookup(code){
+  const m=$("#scanMsg");if(m)m.textContent="Looking up "+code+"…";
+  try{
+    const r=await fetch("https://world.openfoodfacts.org/api/v2/product/"+encodeURIComponent(code)+".json?fields=product_name,brands,quantity");
+    const j=r.status===404?{status:0}:await r.json(),p=j.product;
+    if(!j.status||!p||!p.product_name){if($("#scanMsg"))$("#scanMsg").textContent="That product isn't in Open Food Facts yet. Close this and type its name.";return;}
+    if(!$("#scanMsg"))return;stopCam();const brand=(p.brands||"").split(",")[0].trim(),name=((p.product_name.toLowerCase().includes(brand.toLowerCase())?"":brand+" ")+p.product_name).slice(0,60);
+    $("#modal").innerHTML="";await store.addItem({name,emoji:"🛒",cat:guessCat(name),unit:String(p.quantity||"").slice(0,20),qty:1,price:0,ck:null,size:null});toast("Added "+name+". Tap the pencil to set its price.");
+  }catch(e){if($("#scanMsg"))$("#scanMsg").textContent="Couldn't look that up. Check your connection.";}
+}
+const NOT_DINNER=["Masala chai","Banana oat smoothie"];let dinner=null;
+function planDinners(){
+  const P=S.profile,have=new Set(S.items.map(i=>i.ck).filter(Boolean).concat(pantryKeys()));
+  const ok=RECIPES.filter(r=>!NOT_DINNER.includes(r.n)&&!dietConflict({diet:r.diet},P.diet)&&!r.i.some(k=>P.allergens.some(a=>BYK[k].al.includes(a))));
+  dinner=GX.planMeals(ok,have,k=>BYK[k].p,Math.min(7,Math.max(1,+$("#dinDays").value||4)),Math.max(0,+$("#dinMax").value||0));
+  $("#dinOut").innerHTML=(dinner.meals.length?'<ol style="margin:0;padding-left:20px">'+dinner.meals.map(m=>'<li>'+m.e+' <b>'+esc(m.n)+'</b> <span class="muted small">'+(m.cost?"adds "+rupee(m.cost):"nothing to buy")+'</span></li>').join("")+'</ol>':"")+
+    (dinner.short?'<p class="small muted">'+(dinner.meals.length?"Only "+dinner.meals.length+" fit":"Nothing fits")+" this budget and your diet settings. Raise the limit or add what you have at home.</p>":"")+
+    (dinner.buy.length?'<p style="margin:10px 0">Still to buy: '+dinner.buy.map(k=>esc(BYK[k].n)).join(", ")+' ('+rupee(dinner.cost)+')</p><button class="btn primary" data-act="addDinner">Add '+dinner.buy.length+' to list</button>':"");
+}
+document.addEventListener("click",e=>{
+  const t=e.target.closest("[data-act]");if(!t)return;
+  switch(t.dataset.act){
+    case"share":shareList();break;case"takeShare":takeShare();break;case"scan":openScan();break;case"dictate":dictate();break;
+    case"backup":saveBackup();break;case"restore":$("#restoreInput").click();break;case"close":stopCam();incoming=null;break;case"dinner":planDinners();break;
+    case"addDinner":addParsed(dinner.buy.map(k=>{const c=BYK[k];return{name:c.n,emoji:c.e,cat:c.c,unit:c.u,qty:1,price:c.p,ck:k,size:null};}));t.disabled=true;t.textContent="Added";break;
+  }
+});
+document.addEventListener("keydown",e=>{if(e.key==="Escape")stopCam();});
+$("#restoreInput").addEventListener("change",e=>{const f=e.target.files[0];e.target.value="";if(f)loadBackup(f);});
+$("#micBtn").hidden=!Speech;
+window.addEventListener("hashchange",()=>checkShare(location.hash));
+
+const firstHash=location.hash;
 const h=(location.hash||"").slice(1);if(TABS.some(t=>t[0]===h))S.tab=h;
 setTab(S.tab);
-boot();
+boot().then(()=>checkShare(firstHash));
+if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
 setInterval(()=>{if(!pausing&&!$("#modal").innerHTML)renderSide();},60000);
 })();

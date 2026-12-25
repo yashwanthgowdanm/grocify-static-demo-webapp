@@ -1,4 +1,6 @@
-# Grocify – Smart Grocery Shopping Assistant (Interactive Demo)
+# Grocify – Smart Grocery Shopping Assistant
+
+**Live site:** https://yashwanthgowdanm.github.io/grocify-static-demo-webapp/
 
 Grocify is a working, front-end demo of an AI-assisted grocery app. Unlike the original static showcase, every screen here is interactive: you can build a list, check items off, finish a trip, and watch the budget, health score and predictions update.
 
@@ -63,16 +65,20 @@ js/app.js         App logic, catalog, parser, storage
 .nojekyll         Tells GitHub Pages to serve files as-is
 ```
 
-## Roadmap to a production app
+## Without a server
 
-The demo stores data per browser. A production version would add:
+| Feature | How it works |
+|---|---|
+| Share a list | The items are packed into the link. The other person gets a copy, not a live shared list |
+| Backup | Saves and restores a JSON file |
+| Barcode scan | Bundled html5-qrcode reads the camera on the device. Only the number goes to [Open Food Facts](https://world.openfoodfacts.org/) |
+| Dictation | The browser's own speech service. The button is hidden where there is none |
+| Plan dinners | Picks from the built-in recipes for the least extra cost |
+| Offline use | `sw.js` keeps the app on the device. Bump `VERSION` after changing files |
 
-- **Backend and real-time sync** (e.g. Firebase or Supabase) for shared family lists across devices
-- **Accounts and household invites**
-- **Voice input** (Web Speech API) and **barcode scanning** (BarcodeDetector API or a library like ZXing) with a product database such as Open Food Facts
-- **AI features** (meal plans, photo-of-list import) via an LLM API on the server
-- **Live deals and prices** from store or quick-commerce partners
-- **PWA** support for install and offline use
+Live family sync across devices would need a backend such as Firebase. "Ask Grocify" and photo import only appear when the app runs inside Claude.
+
+Tests in `tests/` run on every push: `node --test tests/*.test.cjs`
 
 ## Tech
 
